@@ -50,6 +50,7 @@ export class Strap extends EventTarget {
   async connect(known = null) {
     if (!bluetoothAvailable()) throw new Error('Questo browser non supporta il Bluetooth. Su iPhone usa Bluefy.');
     if (this.connected) return;
+    this.userClosed = false;
     const device = known || await navigator.bluetooth.requestDevice({
       filters: [{ services: [GATT.service] }, { namePrefix: 'WHOOP' }],
       optionalServices: [GATT.service],
@@ -83,6 +84,7 @@ export class Strap extends EventTarget {
   }
 
   async disconnect() {
+    this.userClosed = true;
     this.clearTimers();
     try { if (this.liveOn) await this.setLive(false); } catch {}
     try { this.device?.gatt?.disconnect(); } catch {}

@@ -21,13 +21,36 @@ const sdOf = (a) => { if (a.length < 2) return 0; const m = meanOf(a); return Ma
 let profile = { ...DEFAULT_PROFILE };
 let current = todayKey();
 let activeView = 'today';
-const logLines = [];
-
+// The log survives page reloads (iOS may reload Bluefy's page after a suspend).
+const LOG_KEY = 'polsoLog';
+const logLines = (() => { try { return JSON.parse(localStorage.getItem(LOG_KEY) || '[]').slice(-400); } catch { return []; } })();
+let logSaveT = null;
 function log(msg) {
-  logLines.push(`${new Date().toLocaleTimeString()}  ${msg}`);
-  if (logLines.length > 400) logLines.shift();
+  const d = new Date();
+  logLines.push(`${d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' })} ${d.toLocaleTimeString('it-IT')}  ${msg}`);
+  while (logLines.length > 400) logLines.shift();
   $('log').textContent = logLines.join('\n');
   $('log').scrollTop = 1e9;
+  clearTimeout(logSaveT);
+  logSaveT = setTimeout(() => { try { localStorage.setItem(LOG_KEY, JSON.stringify(logLines)); } catch {} }, 300);
+}
+document.addEventListener('click', () => { if (strap.connected && !wakeLock && wakeState !== 'unsupported') keepAwake(true); });
+window.addEventListener('pagehide', () => { try { log('Pagina chiusa o sospesa'); localStorage.setItem(LOG_KEY, JSON.stringify(logLines)); } catch {} });
+
+// ── Keep the screen on while the strap is connected ─────────────────────
+// iOS suspends Bluefy when the screen auto-locks (often after 1 minute):
+// that drops Bluetooth and may reload the page.
+let wakeLock = null, wakeState = 'off';
+async function keepAwake(on) {
+  if (!on) { try { await wakeLock?.release(); } catch {} wakeLock = null; wakeState = 'off'; return; }
+  if (wakeLock || document.visibilityState !== 'visible') return;
+  if (!('wakeLock' in navigator)) { if (wakeState !== 'unsupported') log('Schermo sempre acceso: non supportato da questo browser'); wakeState = 'unsupported'; return; }
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeState = 'on';
+    log('Schermo sempre acceso: attivo');
+    wakeLock.addEventListener('release', () => { wakeLock = null; if (wakeState === 'on') wakeState = 'released'; });
+  } catch (e) { wakeState = 'failed'; log(`Schermo sempre acceso: non riuscito (${e.message})`); }
 }
 
 // ── Navigation ───────────────────────────────────────────────────────────
@@ -86,9 +109,11 @@ strap.addEventListener('status', (e) => {
   $('btnDisconnect').disabled = !on;
   $('btnLive').disabled = !on;
   if (s === 'connecting') { setStatus('busy', 'Collegamento…'); banner({ title: 'Collegamento al bracciale…', sub: 'Tieni il bracciale vicino al telefono.' }); }
-  else if (on) { if (syncing) setStatus('busy', 'Scarico dati…'); else setStatus('on', 'Collegato'); }
+  else if (on) { reconnectTries = 0; keepAwake(true); if (syncing) setStatus('busy', 'Scarico dati…'); else setStatus('on', 'Collegato'); }
   else {
     setStatus('', 'Non collegato');
+    keepAwake(false);
+    if (!strap.userClosed && strap.device && document.visibilityState === 'visible') scheduleReconnect();
     $('btnLive').textContent = 'Avvia';
     if (!syncing) offerConnect();
   }
@@ -157,6 +182,17 @@ strap.addEventListener('live', (e) => {
   line($('liveChart'), liveSeries, { color: 'var(--hr)', height: 110 });
 });
 
+// Unexpected drop: try to reconnect to the same strap a few times, no chooser.
+let reconnectTries = 0, reconnectT = null;
+function scheduleReconnect() {
+  if (reconnectT || reconnectTries >= 3) return;
+  reconnectTries++;
+  const wait = 2000 * reconnectTries;
+  log(`Collegamento perso: riprovo tra ${wait / 1000} s (tentativo ${reconnectTries}/3)`);
+  banner({ title: 'Collegamento perso', sub: 'Mi ricollego da solo…' });
+  reconnectT = setTimeout(() => { reconnectT = null; if (!strap.connected) connectAndSync(strap.device); }, wait);
+}
+
 async function connectAndSync(known = null) {
   try {
     if (strap.connected) { await strap.syncHistory(); return; }
@@ -211,6 +247,8 @@ async function checkRows() {
   const rows = [];
   rows.push(bluetoothAvailable() ? { st: 'ok', t: 'Bluetooth del browser', d: 'Disponibile' } : { st: 'bad', t: 'Bluetooth del browser', d: 'Non disponibile: usa Bluefy' });
   rows.push(strap.connected ? { st: 'ok', t: 'Collegamento', d: `Collegato a ${strap.device?.name || 'bracciale'}` } : { st: 'no', t: 'Collegamento', d: 'Non collegato in questo momento' });
+  if (strap.connected) rows.push(wakeState === 'on' ? { st: 'ok', t: 'Schermo sempre acceso', d: 'Attivo finché Polso è collegato' }
+    : { st: 'warn', t: 'Schermo sempre acceso', d: 'Non disponibile in questo browser: imposta Blocco automatico su "Mai" mentre scarichi' });
   rows.push(info.battery != null || info.serial ? { st: 'ok', t: 'Il bracciale risponde', d: `${info.serial ? `Seriale ${info.serial}` : ''}${info.battery != null ? ` · batteria ${Math.round(info.battery)}%` : ''}` }
     : { st: strap.connected ? 'warn' : 'no', t: 'Il bracciale risponde', d: strap.connected ? 'Nessuna risposta ai comandi finora' : 'Da verificare dopo il collegamento' });
   if (info.clockDrift != null) rows.push(Math.abs(info.clockDrift) < 120 ? { st: 'ok', t: 'Orologio del bracciale', d: 'Sincronizzato con il telefono' } : { st: 'warn', t: 'Orologio del bracciale', d: `Scarto di ${info.clockDrift} s` });
@@ -259,7 +297,13 @@ async function autoConnect() {
   if (known) { log('Ricollegamento automatico al bracciale'); connectAndSync(known); }
   else offerConnect();
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoConnect(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (strap.connected) keepAwake(true);
+    else if (strap.device && !strap.userClosed) { reconnectTries = 0; scheduleReconnect(); }
+    else autoConnect();
+  } else log('Polso in secondo piano: iOS può staccare il Bluetooth');
+});
 
 function renderBandStats(info = strap.info) {
   const items = [
@@ -566,6 +610,8 @@ async function jumpToLatest() {
 
 // ── Boot ─────────────────────────────────────────────────────────────────
 (async function boot() {
+  $('log').textContent = logLines.join('\n');
+  log('— Pagina aperta —');
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   profile = { ...DEFAULT_PROFILE, ...(await db.getMeta('profile', {})) };
   $('autoSync').checked = await db.getMeta('autoSync', true);
