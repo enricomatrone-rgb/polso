@@ -180,3 +180,14 @@ table.list { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.list td, table.list th { padding: 7px 4px; border-bottom: 1px solid var(--line); text-align: left; }
 table.list th { color: var(--muted); font-weight: 500; }
 table.list td.n { text-align: right; font-variant-numeric: tabular-nums; }
+
+.check { display: grid; grid-template-columns: 26px 1fr; gap: 2px 8px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.check:last-child { border-bottom: 0; }
+.check .ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #fff; }
+.check .ic.ok { background: var(--rec-high); }
+.check .ic.warn { background: var(--rec-mid); }
+.check .ic.no { background: #c2c8cf; }
+.check .ic.bad { background: var(--rec-low); }
+.check .d { grid-column: 2; font-size: 12px; color: var(--muted); }
+
+[hidden] { display: none !important; }

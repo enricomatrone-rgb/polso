@@ -53,6 +53,7 @@ function render() {
   else if (activeView === 'sleep') renderSleep();
   else if (activeView === 'health') renderHealth();
   else if (activeView === 'age') renderAge();
+  else if (activeView === 'band') renderChecks();
 }
 
 function setStatus(state, text) {
@@ -85,15 +86,16 @@ strap.addEventListener('status', (e) => {
   $('btnDisconnect').disabled = !on;
   $('btnLive').disabled = !on;
   if (s === 'connecting') { setStatus('busy', 'Collegamento…'); banner({ title: 'Collegamento al bracciale…', sub: 'Tieni il bracciale vicino al telefono.' }); }
-  else if (on) setStatus('on', 'Collegato');
+  else if (on) { if (syncing) setStatus('busy', 'Scarico dati…'); else setStatus('on', 'Collegato'); }
   else {
     setStatus('', 'Non collegato');
     $('btnLive').textContent = 'Avvia';
     if (!syncing) offerConnect();
   }
+  renderChecks();
 });
 
-strap.addEventListener('info', (e) => renderBandStats(e.detail));
+strap.addEventListener('info', (e) => { renderBandStats(e.detail); renderChecks(); });
 
 strap.addEventListener('sync', async (e) => {
   const d = e.detail;
@@ -116,11 +118,14 @@ strap.addEventListener('sync', async (e) => {
     if (!d.error) $('syncBar').style.width = '100%';
     $('syncText').textContent = d.error ? `Interrotto: ${d.error}` : `Fatto. ${d.saved.toLocaleString('it-IT')} secondi nuovi salvati.`;
     await db.setMeta('lastSync', Date.now());
+    await db.setMeta('lastSyncResult', { at: Date.now(), error: d.error || null, saved: d.saved, received: d.received, valid: d.valid,
+      rejected: d.rejected, batches: d.batches, firstTs: d.firstTs, lastTs: d.lastTs, versions: d.versions });
     banner({ title: d.error ? 'Scarico interrotto' : 'Calcolo dei punteggi…', sub: d.error || 'Un momento.', button: d.error ? 'Riprova' : null });
     await recomputeRecent(d.lastTs);
     if (!d.error) banner({ title: 'Dati aggiornati', sub: `Ultimo scarico: ${new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}` });
     if (!d.error) setTimeout(() => { if (!syncing) banner({ hide: true }); }, 4000);
     render();
+    renderChecks();
   }
 });
 
@@ -164,7 +169,64 @@ $('btnLive').addEventListener('click', async () => {
     if (on) liveSeries = [];
   } catch (err) { alert(err.message); }
 });
-$('btnCopyLog').addEventListener('click', () => navigator.clipboard?.writeText(logLines.join('\n')).then(() => alert('Registro copiato')));
+$('btnCopyLog').addEventListener('click', () => copyText(logLines.join('\n'), 'Registro copiato'));
+$('btnCopyReport').addEventListener('click', async () => {
+  const rows = await checkRows();
+  const txt = ['POLSO — rapporto', `Data: ${new Date().toLocaleString('it-IT')}`, `Browser: ${navigator.userAgent}`, '',
+    ...rows.map((r) => `[${{ ok: 'OK', warn: '!!', no: '--', bad: 'XX' }[r.st]}] ${r.t}: ${r.d}`), '', 'REGISTRO', ...logLines].join('\n');
+  copyText(txt, 'Rapporto copiato: incollalo nella chat');
+});
+function copyText(t, msg) {
+  const done = () => alert(msg);
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(t).then(done, () => fallbackCopy(t, done));
+  else fallbackCopy(t, done);
+}
+function fallbackCopy(t, done) {
+  const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); done(); } catch { alert('Copia non riuscita'); }
+  ta.remove();
+}
+
+// ── Checks: is everything working? ───────────────────────────────────────
+const fmtTs = (ts) => new Date(ts * 1000).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+async function checkRows() {
+  const info = strap.info;
+  const rows = [];
+  rows.push(bluetoothAvailable() ? { st: 'ok', t: 'Bluetooth del browser', d: 'Disponibile' } : { st: 'bad', t: 'Bluetooth del browser', d: 'Non disponibile: usa Bluefy' });
+  rows.push(strap.connected ? { st: 'ok', t: 'Collegamento', d: `Collegato a ${strap.device?.name || 'bracciale'}` } : { st: 'no', t: 'Collegamento', d: 'Non collegato in questo momento' });
+  rows.push(info.battery != null || info.serial ? { st: 'ok', t: 'Il bracciale risponde', d: `${info.serial ? `Seriale ${info.serial}` : ''}${info.battery != null ? ` · batteria ${Math.round(info.battery)}%` : ''}` }
+    : { st: strap.connected ? 'warn' : 'no', t: 'Il bracciale risponde', d: strap.connected ? 'Nessuna risposta ai comandi finora' : 'Da verificare dopo il collegamento' });
+  if (info.clockDrift != null) rows.push(Math.abs(info.clockDrift) < 120 ? { st: 'ok', t: 'Orologio del bracciale', d: 'Sincronizzato con il telefono' } : { st: 'warn', t: 'Orologio del bracciale', d: `Scarto di ${info.clockDrift} s` });
+  else if (strap.phoneClockSuspect) rows.push({ st: 'bad', t: 'Orologio', d: "L'ora del telefono sembra sbagliata: scarico bloccato per sicurezza" });
+  rows.push(info.range ? { st: 'ok', t: 'Dati presenti sul bracciale', d: `Dal ${fmtTs(info.range.oldest)} al ${fmtTs(info.range.newest)}` }
+    : { st: 'no', t: 'Dati presenti sul bracciale', d: strap.connected ? 'Non ancora letti' : 'Da verificare dopo il collegamento' });
+  const last = await db.getMeta('lastSyncResult');
+  if (syncing) rows.push({ st: 'warn', t: 'Scarico', d: 'In corso: tieni Polso aperto' });
+  else if (!last) rows.push({ st: 'no', t: 'Ultimo scarico', d: 'Nessuno scarico completato finora' });
+  else {
+    const when = new Date(last.at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const st = last.error ? 'bad' : last.received && !last.valid ? 'bad' : last.saved ? 'ok' : 'warn';
+    const what = last.error ? `interrotto: ${last.error}` : last.received == null ? `${last.saved} secondi salvati`
+      : `${last.received} record ricevuti, ${last.valid} validi, ${last.saved} secondi nuovi salvati`;
+    rows.push({ st, t: 'Ultimo scarico', d: `${when}: ${what}${last.firstTs ? ` (dal ${fmtTs(last.firstTs)} al ${fmtTs(last.lastTs)})` : ''}` });
+  }
+  const range = await db.sampleRange();
+  const hours = await db.countHours();
+  rows.push(range ? { st: 'ok', t: 'Dati salvati sul telefono', d: `${hours} ore, dal ${fmtTs(range.from)} al ${fmtTs(range.to)}` } : { st: 'no', t: 'Dati salvati sul telefono', d: 'Ancora nessuno' });
+  const days = await db.getDays();
+  const withSleep = days.filter((d) => d.sleep).length;
+  const withRec = days.filter((d) => d.recovery != null).length;
+  const p = profile.birthYear && profile.sex && profile.weightKg;
+  rows.push(p ? { st: 'ok', t: 'Profilo', d: 'Completo' } : { st: 'warn', t: 'Profilo', d: 'Incompleto: servono anno di nascita, sesso e peso' });
+  rows.push(days.length ? { st: withSleep ? 'ok' : 'warn', t: 'Giorni elaborati', d: `${days.length} giorni, ${withSleep} con il sonno, ${withRec} con il recupero (il recupero arriva dopo 14 notti)` }
+    : { st: 'no', t: 'Giorni elaborati', d: range ? 'Servono almeno 10 minuti di dati in un giorno' : 'Nessuno' });
+  return rows;
+}
+async function renderChecks() {
+  const rows = await checkRows();
+  const icon = { ok: '✓', warn: '!', no: '–', bad: '✕' };
+  $('checks').innerHTML = rows.map((r) => `<div class="check"><span class="ic ${r.st}">${icon[r.st]}</span><b>${r.t}</b><span class="d">${r.d}</span></div>`).join('');
+}
 $('autoSync').addEventListener('change', (e) => db.setMeta('autoSync', e.target.checked));
 
 // Auto: when Polso opens (or comes back to the foreground) reconnect to the
@@ -288,7 +350,10 @@ async function renderToday() {
   else $('dayHrChart').innerHTML = `<p class="muted small">${d?._src === 'whoop' ? 'Giorno dallo storico WHOOP: niente dettaglio minuto per minuto.' : 'Nessun dato. Collega il bracciale e scarica i dati.'}</p>`;
 
   const notes = [...(d?.notes || [])];
-  if (!d) notes.push('Nessun dato per questo giorno.');
+  if (!d) {
+    const range = await db.sampleRange();
+    notes.push(range ? `Nessun dato per questo giorno. Sul telefono ci sono dati dal ${fmtTs(range.from)} al ${fmtTs(range.to)}: usa le frecce in alto per andarci.` : 'Nessun dato salvato finora: collega il bracciale e scarica i dati.');
+  } else if (!d.sleep && d._src !== 'whoop') notes.push('Sonno e recupero compaiono dopo una notte intera con il bracciale al polso.');
   const last = await db.getMeta('lastSync');
   if (last) notes.push(`Ultimo scarico dati: ${new Date(last).toLocaleString('it-IT')}`);
   $('todayNotes').hidden = !notes.length;
@@ -491,6 +556,7 @@ async function jumpToLatest() {
   renderSupport();
   renderBandStats();
   renderBackupInfo();
+  renderChecks();
   await jumpToLatest();
   await renderToday();
   const range = await db.sampleRange();

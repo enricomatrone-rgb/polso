@@ -189,10 +189,19 @@ export class Strap extends EventTarget {
 
   async requestDataRange() {
     const r = await this.request(cmd.dataRange(this.nextLive()), Cmd.getDataRange, 3000);
-    if (!r || r.length < 66) return null;
-    const oldest = u32(r, 3 + 35), newest = u32(r, 3 + 59);
-    if (newest > MIN_TS) { this.info.range = { oldest, newest }; this.emit('info', this.info); }
+    this.parseDataRange(r);
     return this.info.range;
+  }
+
+  parseDataRange(r) {
+    if (!r || r.length < 66) return;
+    const oldest = u32(r, 3 + 35), newest = u32(r, 3 + 59);
+    if (newest > MIN_TS) {
+      const first = !this.info.range;
+      this.info.range = { oldest, newest };
+      if (first) this.log(`Dati sul bracciale: dal ${new Date(oldest * 1000).toLocaleString()} al ${new Date(newest * 1000).toLocaleString()}`);
+      this.emit('info', this.info);
+    }
   }
 
   // ── History drain ───────────────────────────────────────────────────────
@@ -214,7 +223,8 @@ export class Strap extends EventTarget {
     const promise = new Promise((r) => { resolve = r; });
     this.offload = {
       initial, promise, resolve, finished: false, answered: false,
-      burst: [], saved: 0, received: 0, batches: 0, lastTs: null,
+      burst: [], saved: 0, received: 0, valid: 0, rejected: 0, versions: {}, sampleHex: null,
+      firstTs: null, batches: 0, lastTs: null,
       idleRetries: 0, firstRetries: 0, rounds: 0, lastFrameAt: Date.now(),
     };
     this.emit('sync', { phase: 'start' });
@@ -275,11 +285,19 @@ export class Strap extends EventTarget {
 
     if (f.type === PacketType.historicalData) {
       o.received++;
+      const v = f.inner[1];
+      o.versions[v] = (o.versions[v] || 0) + 1;
       const r = parseRecord(f.inner);
       if (r && this.plausibleTs(r.ts)) {
+        o.valid++;
         o.burst.push({ ts: r.ts, hr: r.hr, rr: r.rr, ax: r.ax, ay: r.ay, az: r.az, red: r.red, ir: r.ir, amb: r.amb });
+        if (o.firstTs == null || r.ts < o.firstTs) o.firstTs = r.ts;
         o.lastTs = r.ts;
+      } else {
+        o.rejected++;
+        if (!o.sampleHex && v !== 25) o.sampleHex = `v${v} len${f.inner.length} ${hex(f.inner.slice(0, 48))}`;
       }
+      if (o.received === 1) this.log('Il bracciale ha iniziato a inviare i dati');
       return;
     }
     const m = parseMetadata(f.inner);
@@ -341,8 +359,13 @@ export class Strap extends EventTarget {
     if (o.answered && o.received > 0 && o.saved === 0 && !error) {
       this.log('Ricevuti dati ma nessun record valido: possibile orologio del bracciale perso. Riprovo a impostarlo alla prossima connessione.');
     }
+    const vers = Object.entries(o.versions).map(([k, n]) => `v${k}:${n}`).join(' ') || 'nessuno';
+    this.log(`Record ricevuti ${o.received}, validi ${o.valid}, scartati ${o.rejected}, blocchi ${o.batches} (versioni ${vers})`);
+    if (o.firstTs) this.log(`Periodo scaricato: ${new Date(o.firstTs * 1000).toLocaleString()} → ${new Date(o.lastTs * 1000).toLocaleString()}`);
+    if (o.sampleHex) this.log(`Esempio record scartato: ${o.sampleHex}`);
     this.log(error ? `Scarico interrotto: ${error}` : `Scarico completato: ${o.saved} secondi nuovi salvati`);
-    this.emit('sync', { phase: 'done', error, saved: o.saved, lastTs: o.lastTs });
+    this.emit('sync', { phase: 'done', error, saved: o.saved, lastTs: o.lastTs, firstTs: o.firstTs,
+      received: o.received, valid: o.valid, rejected: o.rejected, batches: o.batches, versions: o.versions });
     o.resolve({ error, saved: o.saved });
     this.offload = null;
   }
@@ -377,6 +400,7 @@ export class Strap extends EventTarget {
       const list = this.pending.get(op);
       if (list?.length) { const cb = list.shift(); cb(f.inner); }
       if (op === Cmd.getHelloHarvard) this.parseHello(f.inner);
+      if (op === Cmd.getDataRange) this.parseDataRange(f.inner);
       return;
     }
     if (t === PacketType.realtimeData) {
