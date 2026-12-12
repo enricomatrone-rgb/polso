@@ -91,6 +91,8 @@ export class Strap extends EventTarget {
   onDisconnected() {
     this.clearTimers();
     this.liveOn = false;
+    this.liveWanted = false;
+    clearTimeout(this.liveWd);
     if (this.offload && !this.offload.finished) this.finishOffload('Bracciale scollegato durante lo scarico');
     this.log('Scollegato');
     this.emit('status', { state: 'disconnected' });
@@ -364,6 +366,7 @@ export class Strap extends EventTarget {
     if (o.firstTs) this.log(`Periodo scaricato: ${new Date(o.firstTs * 1000).toLocaleString()} → ${new Date(o.lastTs * 1000).toLocaleString()}`);
     if (o.sampleHex) this.log(`Esempio record scartato: ${o.sampleHex}`);
     this.log(error ? `Scarico interrotto: ${error}` : `Scarico completato: ${o.saved} secondi nuovi salvati`);
+    if (this.liveWanted && this.connected) setTimeout(() => this.setLive(true).catch(() => {}), 300);
     this.emit('sync', { phase: 'done', error, saved: o.saved, lastTs: o.lastTs, firstTs: o.firstTs,
       received: o.received, valid: o.valid, rejected: o.rejected, batches: o.batches, versions: o.versions });
     o.resolve({ error, saved: o.saved });
@@ -371,12 +374,30 @@ export class Strap extends EventTarget {
   }
 
   // ── Live heart rate ─────────────────────────────────────────────────────
+  // Returns 'on' | 'off' | 'queued' (an offload is running: live starts when it ends).
   async setLive(on) {
-    if (on && this.offload) throw new Error('Attendi la fine dello scarico dati');
+    clearTimeout(this.liveWd);
+    if (on && this.offload) {
+      this.liveWanted = true;
+      this.log('Battito live: partirà alla fine dello scarico dati');
+      this.emit('live', { state: 'queued' });
+      return 'queued';
+    }
+    this.liveWanted = false;
     await this.write(cmd.realtimeHr(this.nextLive(), on));
-    if (!on) await sleep(60);
-    this.liveOn = on;
-    this.lastLiveAt = Date.now();
+    if (!on) { await sleep(60); this.liveOn = false; this.emit('live', { state: 'off' }); return 'off'; }
+    this.liveOn = true;
+    this.liveStartedAt = Date.now();
+    this.liveCount = 0;
+    this.log('Battito live richiesto al bracciale');
+    this.emit('live', { state: 'waiting' });
+    this.liveWd = setTimeout(async () => {
+      if (!this.liveOn || this.liveCount) return;
+      this.log('Battito live: nessun pacchetto in 10 s, ripeto la richiesta');
+      this.emit('live', { state: 'silent' });
+      await this.write(cmd.realtimeHr(this.nextLive(), true)).catch(() => {});
+    }, 10000);
+    return 'on';
   }
 
   // ── Incoming notifications ──────────────────────────────────────────────
@@ -411,7 +432,10 @@ export class Strap extends EventTarget {
       const rr = [];
       if (n <= 4) for (let i = 0; i < n; i++) { const v = i16(inner, 10 + 2 * i); if (v >= 200 && v <= 2500) rr.push(v); }
       this.lastLiveAt = Date.now();
-      this.emit('live', { ts: u32(inner, 2), hr, rr });
+      this.liveCount = (this.liveCount || 0) + 1;
+      const wearing = inner.length > 18 ? inner[18] !== 0 : hr > 0;
+      if (this.liveCount === 1) this.log(`Battito live: primo pacchetto (battito ${hr}, ${wearing ? 'al polso' : 'non al polso'})`);
+      this.emit('live', { state: 'data', ts: u32(inner, 2), hr, rr, wearing });
       return;
     }
     if (t === PacketType.event) {

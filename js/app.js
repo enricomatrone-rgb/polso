@@ -130,9 +130,27 @@ strap.addEventListener('sync', async (e) => {
 });
 
 let liveSeries = [];
+const LIVE_MSG = {
+  queued: 'Partirà da solo appena finisce lo scarico dei dati.',
+  waiting: 'In attesa del primo battito dal bracciale…',
+  silent: 'Il bracciale non manda ancora il battito: ho ripetuto la richiesta. Controlla che sia al polso e ben aderente.',
+  off: 'Fermato.',
+};
 strap.addEventListener('live', (e) => {
-  const { hr } = e.detail;
-  if (!hr) { $('liveHr').innerHTML = '--<small> bpm</small>'; return; }
+  const d = e.detail;
+  if (d.state !== 'data') {
+    $('liveStatus').textContent = LIVE_MSG[d.state] || '';
+    $('btnLive').textContent = d.state === 'off' ? 'Avvia' : 'Ferma';
+    if (d.state !== 'silent') $('liveHr').innerHTML = '--<small> bpm</small>';
+    return;
+  }
+  const { hr, wearing } = d;
+  if (!hr || !wearing) {
+    $('liveHr').innerHTML = '--<small> bpm</small>';
+    $('liveStatus').textContent = 'Il bracciale dice che non è al polso: indossalo ben aderente, sensore sulla pelle.';
+    return;
+  }
+  $('liveStatus').textContent = 'Battito in tempo reale dal bracciale.';
   $('liveHr').innerHTML = `${hr}<small> bpm</small>`;
   liveSeries.push({ t: Math.floor(Date.now() / 1000), v: hr });
   if (liveSeries.length > 300) liveSeries.shift();
@@ -163,11 +181,10 @@ $('btnSync').addEventListener('click', () => strap.syncHistory().catch((err) => 
 $('btnDisconnect').addEventListener('click', () => strap.disconnect());
 $('btnLive').addEventListener('click', async () => {
   try {
-    const on = !strap.liveOn;
-    await strap.setLive(on);
-    $('btnLive').textContent = on ? 'Ferma' : 'Avvia';
+    const on = !(strap.liveOn || strap.liveWanted);
     if (on) liveSeries = [];
-  } catch (err) { alert(err.message); }
+    await strap.setLive(on);
+  } catch (err) { $('liveStatus').textContent = `Errore: ${err.message}`; }
 });
 $('btnCopyLog').addEventListener('click', () => copyText(logLines.join('\n'), 'Registro copiato'));
 $('btnCopyReport').addEventListener('click', async () => {
