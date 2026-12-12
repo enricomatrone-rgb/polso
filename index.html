@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0d1014">
+  <meta name="theme-color" content="#f4f5f7">
   <title>Polso</title>
   <link rel="stylesheet" href="css/app.css">
   <link rel="manifest" href="manifest.webmanifest">
@@ -11,11 +11,23 @@
 </head>
 <body>
   <header class="top">
-    <h1>Polso</h1>
-    <span id="status" class="status-pill"><span class="dot"></span><span class="t">Non collegato</span></span>
+    <div class="brand"><img src="icon.svg" alt="" width="28" height="28"><h1 id="screenTitle">Oggi</h1></div>
+    <div class="top-right">
+      <span id="status" class="status-pill"><span class="dot"></span><span class="t">Non collegato</span></span>
+      <button class="icon-btn" id="btnProfile" aria-label="Profilo e impostazioni">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-5 8-5s6.5 1 8 5"/></svg>
+      </button>
+    </div>
   </header>
 
   <main>
+    <!-- Banner di collegamento / scarico -->
+    <div class="sync-banner" id="syncBanner" hidden>
+      <div class="sb-text"><b id="sbTitle">Scarica i dati del bracciale</b><span id="sbSub">Tieni il bracciale vicino al telefono.</span></div>
+      <button class="btn primary" id="sbBtn">Collega</button>
+      <div class="progress" id="sbProgress" hidden><div id="sbBar"></div></div>
+    </div>
+
     <!-- OGGI -->
     <section id="view-today" class="view active">
       <div class="day-nav">
@@ -23,38 +35,63 @@
         <span class="label" id="dayLabel">Oggi</span>
         <button id="nextDay" aria-label="Giorno successivo">›</button>
       </div>
-      <div class="rings">
-        <div class="ring-card"><div id="ringRecovery"></div><div class="name">Recupero</div></div>
-        <div class="ring-card"><div id="ringStrain"></div><div class="name">Sforzo</div></div>
-        <div class="ring-card"><div id="ringSleep"></div><div class="name">Sonno</div></div>
+      <div class="dials">
+        <button class="dial" data-go="sleep"><div id="dialSleep"></div><span>Sonno</span></button>
+        <button class="dial" data-go="health"><div id="dialRecovery"></div><span>Recupero</span></button>
+        <button class="dial" data-go="today-strain"><div id="dialStrain"></div><span>Sforzo</span></button>
       </div>
-      <div class="card"><h2>Parametri della notte</h2><div class="stats" id="todayStats"></div></div>
+      <div class="card" id="coachCard"></div>
+      <div class="card"><h2>I numeri della notte</h2><div class="stats" id="todayStats"></div></div>
       <div class="card"><h2>Battito della giornata</h2><div class="chart" id="dayHrChart"></div></div>
       <div class="card" id="todayNotes"></div>
     </section>
 
     <!-- SONNO -->
     <section id="view-sleep" class="view">
-      <div class="card"><h2>Fasi del sonno</h2><div class="chart" id="hypnogram"></div>
-        <div class="hypno-legend">
-          <span><i style="background:#e6b84a"></i>Sveglio</span>
-          <span><i style="background:#9a8be8"></i>REM</span>
-          <span><i style="background:#6f8fd8"></i>Leggero</span>
-          <span><i style="background:#3d4fa8"></i>Profondo</span>
+      <div class="hero-row">
+        <div id="sleepDial" class="hero-dial"></div>
+        <div>
+          <div class="hero-big" id="sleepHours">--</div>
+          <div class="muted" id="sleepRange">--</div>
+          <div class="muted" id="sleepNeedLine"></div>
         </div>
       </div>
+      <div class="card"><h2>Fasi del sonno</h2><div class="chart" id="hypnogram"></div>
+        <div class="legend">
+          <span><i style="background:var(--st-wake)"></i>Sveglio</span>
+          <span><i style="background:var(--st-rem)"></i>REM</span>
+          <span><i style="background:var(--st-light)"></i>Leggero</span>
+          <span><i style="background:var(--st-deep)"></i>Profondo</span>
+        </div>
+        <div class="stagebar" id="stageBar"></div>
+      </div>
       <div class="card"><h2>Dettagli</h2><div class="stats" id="sleepStats"></div></div>
-      <div class="card"><h2>Ultimi 14 giorni</h2><div class="chart" id="sleepTrend"></div></div>
+      <div class="card"><h2>Ore dormite, ultimi 14 giorni</h2><div class="chart" id="sleepTrend"></div></div>
     </section>
 
-    <!-- TENDENZE -->
-    <section id="view-trends" class="view">
-      <div class="card"><h2>Recupero</h2><div class="chart" id="trendRecovery"></div></div>
+    <!-- SALUTE -->
+    <section id="view-health" class="view">
+      <div class="card">
+        <h2>Monitor della salute</h2>
+        <p class="muted small">Il valore della notte confrontato con il tuo intervallo abituale degli ultimi 30 giorni.</p>
+        <div id="monitor"></div>
+      </div>
+      <div class="card"><h2>Recupero, 30 giorni</h2><div class="chart" id="trendRecovery"></div></div>
       <div class="card"><h2>HRV (ms)</h2><div class="chart" id="trendHrv"></div></div>
       <div class="card"><h2>Battito a riposo (bpm)</h2><div class="chart" id="trendRhr"></div></div>
-      <div class="card"><h2>Sforzo</h2><div class="chart" id="trendStrain"></div></div>
       <div class="card"><h2>Frequenza respiratoria (atti/min)</h2><div class="chart" id="trendResp"></div></div>
+      <div class="card"><h2>Sforzo</h2><div class="chart" id="trendStrain"></div></div>
       <div class="card"><h2>Storico</h2><div id="historyTable"></div></div>
+    </section>
+
+    <!-- ETA' BIOLOGICA -->
+    <section id="view-age" class="view">
+      <div class="card age-hero" id="ageHero"></div>
+      <div class="card"><h2>Cosa la determina</h2><div id="ageFactors"></div></div>
+      <div class="card"><h2>Andamento</h2><div class="chart" id="ageTrend"></div></div>
+      <div class="card"><h2>Come è calcolata</h2>
+        <p class="muted small">È una stima trasparente, non un esame medico e non la formula di WHOOP (che non è pubblica). La base è la tua <b>età di forma fisica</b>: l'età in cui una persona media del tuo sesso ha il tuo VO2max, secondo i valori di riferimento FRIEND (Kaminsky e colleghi, Mayo Clinic Proceedings 2015). Il VO2max è stimato dal battito (formula di Uth, 2004). A questa si aggiungono piccoli aggiustamenti, al massimo di qualche anno, per HRV, sonno, regolarità e attività fisica (indicazioni OMS 2020). Servono almeno 7 giorni di dati, ed è più affidabile dopo 30.</p>
+      </div>
     </section>
 
     <!-- BRACCIALE -->
@@ -69,15 +106,14 @@
           <button class="btn" id="btnDisconnect" disabled>Scollega</button>
         </div>
         <div class="progress"><div id="syncBar"></div></div>
-        <p class="note" id="syncText">Indossa il bracciale e tienilo vicino al telefono.</p>
+        <p class="muted small" id="syncText">Indossa il bracciale e tienilo vicino al telefono.</p>
+        <label class="switch"><input type="checkbox" id="autoSync" checked> Collega e scarica in automatico quando apro Polso</label>
       </div>
       <div class="card">
         <h2>Battito in tempo reale</h2>
         <div class="live-hr" id="liveHr">--<small> bpm</small></div>
         <div class="chart" id="liveChart"></div>
-        <div class="row" style="margin-top:10px">
-          <button class="btn" id="btnLive" disabled>Avvia</button>
-        </div>
+        <div class="row" style="margin-top:10px"><button class="btn" id="btnLive" disabled>Avvia</button></div>
       </div>
       <div class="card">
         <h2>Registro tecnico</h2>
@@ -90,7 +126,7 @@
     <section id="view-profile" class="view">
       <div class="card">
         <h2>I tuoi dati</h2>
-        <p class="note">Servono per calorie, zone di battito e sforzo.</p>
+        <p class="muted small">Servono per sforzo, calorie, zone di battito ed età biologica.</p>
         <div class="grid2">
           <label class="field"><span>Anno di nascita</span><input id="pBirth" type="number" inputmode="numeric" min="1920" max="2020"></label>
           <label class="field"><span>Sesso</span><select id="pSex"><option value="m">Uomo</option><option value="f">Donna</option></select></label>
@@ -103,24 +139,24 @@
       </div>
       <div class="card">
         <h2>Importa lo storico WHOOP</h2>
-        <p class="note">Seleziona i file CSV dell'export (physiological_cycles.csv, sleeps.csv, workouts.csv) oppure lo zip.</p>
+        <p class="muted small">Se riesci a ottenere l'export (zip o CSV), selezionalo qui.</p>
         <input type="file" id="csvInput" multiple accept=".csv,.zip,text/csv,application/zip">
-        <p class="note" id="importReport"></p>
+        <p class="muted small" id="importReport"></p>
       </div>
       <div class="card">
         <h2>Backup</h2>
-        <p class="note">I dati vivono solo in questo browser. Fai un backup ogni tanto: se cancelli i dati di Bluefy, lo storico si perde.</p>
+        <p class="muted small">I dati vivono solo in questo browser. Fai un backup ogni tanto: se cancelli i dati di Bluefy, lo storico si perde.</p>
         <div class="row">
           <button class="btn" id="btnExport">Esporta backup</button>
           <label class="btn" for="restoreInput">Ripristina backup</label>
           <input type="file" id="restoreInput" accept=".json,application/json" hidden>
         </div>
-        <p class="note" id="backupInfo"></p>
+        <p class="muted small" id="backupInfo"></p>
       </div>
       <div class="card">
         <h2>Informazioni</h2>
-        <p class="note">Polso legge i dati dal tuo bracciale via Bluetooth e li elabora su questo dispositivo. Nessun dato viene inviato a server. I punteggi sono stime calcolate con formule pubbliche: non sono quelli ufficiali e non sono un dispositivo medico.</p>
-        <p class="note">Non affiliato a WHOOP, Inc. Il protocollo Bluetooth deriva dal progetto open source OpenStrap (AGPL-3.0). Codice sorgente: vedi il file LICENSE e README.</p>
+        <p class="muted small">Polso legge i dati dal tuo bracciale via Bluetooth e li elabora su questo dispositivo. Nessun dato viene inviato a server. I punteggi sono stime calcolate con formule pubbliche: non sono quelli ufficiali e Polso non è un dispositivo medico.</p>
+        <p class="muted small">Non affiliato a WHOOP, Inc. Il protocollo Bluetooth deriva dal progetto open source OpenStrap (AGPL-3.0).</p>
         <button class="btn danger" id="btnWipe">Cancella tutti i dati</button>
       </div>
     </section>
@@ -129,9 +165,9 @@
   <nav class="tabs">
     <button data-view="today" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Oggi</button>
     <button data-view="sleep"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>Sonno</button>
-    <button data-view="trends"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/></svg>Tendenze</button>
+    <button data-view="health"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/></svg>Salute</button>
+    <button data-view="age"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v3M12 18v3M4.6 7.5l2.6 1.5M16.8 15l2.6 1.5M4.6 16.5 7.2 15M16.8 9l2.6-1.5"/><circle cx="12" cy="12" r="4"/></svg>Età</button>
     <button data-view="band"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="3" width="10" height="18" rx="3"/><path d="M10 12h1l1-2 1 4 1-2h1"/></svg>Bracciale</button>
-    <button data-view="profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-5 8-5s6.5 1 8 5"/></svg>Profilo</button>
   </nav>
 
   <script type="module" src="js/app.js"></script>

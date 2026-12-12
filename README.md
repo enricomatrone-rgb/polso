@@ -31,6 +31,22 @@ python3 -m http.server 8080
 
 poi apri `http://localhost:8080` in Chrome.
 
+## Età biologica
+
+Stima trasparente, non la formula di WHOOP (che non è pubblica) e non un dato medico.
+Base: età di forma fisica, cioè l'età in cui il VO2max mediano del proprio sesso è uguale al proprio
+(percentili 50° FRIEND, Kaminsky et al., Mayo Clin Proc 2015, tabella 3). Il VO2max è stimato con
+15,3 × FCmax / FCriposo (Uth et al. 2004) e il suo peso è limitato a ±10 anni. A questo si aggiungono
+aggiustamenti limitati per HRV, ore e regolarità del sonno e minuti di attività (OMS 2020).
+Codice in `js/bioage.js`.
+
+## Scarico automatico
+
+All'apertura (e quando la pagina torna in primo piano) Polso prova a ricollegarsi al bracciale già
+autorizzato con `navigator.bluetooth.getDevices()`. Se il browser non lo consente, mostra un banner
+con un solo tasto "Collega e scarica". Lo scarico in sottofondo con la pagina chiusa non è possibile
+per un'app web su iPhone.
+
 ## Licenza e crediti
 
 Il protocollo Bluetooth e parte delle elaborazioni sono derivati da

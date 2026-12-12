@@ -72,10 +72,10 @@ export function line(el, points, { color = 'var(--accent)', height = 140, yMin, 
 }
 
 const STAGE = {
-  wake: { y: 0, c: '#e6b84a' },
-  rem: { y: 1, c: '#9a8be8' },
-  light: { y: 2, c: '#6f8fd8' },
-  deep: { y: 3, c: '#3d4fa8' },
+  wake: { y: 0, c: 'var(--st-wake)' },
+  rem: { y: 1, c: 'var(--st-rem)' },
+  light: { y: 2, c: 'var(--st-light)' },
+  deep: { y: 3, c: 'var(--st-deep)' },
 };
 
 // Hypnogram. segments: [{start, end, stage}]

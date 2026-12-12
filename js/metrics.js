@@ -426,7 +426,10 @@ function strainAndCalories(awakeMins, p, rhr, hrMax, Q) {
     kcal = basalDay + active;
   }
   const quietHrr = awakeMins.length >= 360 ? median(xs) : null;
-  return { strain, kcal, quietHrr: quietHrr != null && quietHrr <= 0.4 ? quietHrr : null };
+  // WHO intensity bands on heart-rate reserve: moderate 40–59 %, vigorous ≥ 60 %.
+  const moderateMin = xs.filter((x) => x >= 0.4 && x < 0.6).length;
+  const vigorousMin = xs.filter((x) => x >= 0.6).length;
+  return { strain, kcal, quietHrr: quietHrr != null && quietHrr <= 0.4 ? quietHrr : null, moderateMin, vigorousMin };
 }
 
 // ── Recovery (robust z vs 28-day baseline, logistic map) ─────────────────
@@ -542,7 +545,7 @@ export function computeDay(key, samples, profile, prior = [], imported = []) {
   const hrMax = hrMaxOf(profile);
   const rhrRef = rhr ?? median(recent.map((d) => d.rhr).filter(Boolean)) ?? median(imported.slice(-14).map((r) => r.rhr).filter(Boolean)) ?? null;
   const mins = perMinute(s, dayStart, dayEnd).filter((m) => !(sleep && m.t >= sleep.start && m.t < sleep.end));
-  let strain = null, kcal = null, quietHrr = null;
+  let strain = null, kcal = null, quietHrr = null, moderateMin = null, vigorousMin = null;
   if (!hrMax || !profile.sex) notes.push('Completa il profilo (anno di nascita e sesso) per calcolare lo sforzo.');
   else if (!rhrRef) notes.push('Sforzo non ancora calcolabile: manca un battito a riposo di riferimento.');
   else if (mins.length >= 30) {
@@ -551,6 +554,7 @@ export function computeDay(key, samples, profile, prior = [], imported = []) {
     if (Qs.length < 7) notes.push('Sforzo in calibrazione nei primi 7 giorni.');
     const r = strainAndCalories(mins, profile, rhrRef, hrMax, Q);
     strain = r.strain; kcal = r.kcal; quietHrr = r.quietHrr;
+    moderateMin = r.moderateMin; vigorousMin = r.vigorousMin;
     if (kcal == null) notes.push('Aggiungi peso e altezza nel profilo per le calorie.');
   }
 
@@ -566,7 +570,9 @@ export function computeDay(key, samples, profile, prior = [], imported = []) {
     day: key, computedAt: Date.now(),
     sleep, hrv, lnRmssd, rhr, resp,
     recovery, recoveryZ: rec?.z ?? null,
-    strain, kcal, quietHrr,
+    strain, kcal, quietHrr, moderateMin, vigorousMin,
+    // VO2max estimate (Uth et al. 2004): 15.3 × HRmax / HRrest.
+    vo2max: rhr && hrMax ? (15.3 * hrMax) / rhr : null,
     avgHr: mean(awakeHrs.concat(sleep ? s.filter((x) => x.ts >= sleep.start && x.ts < sleep.end && x.hr).map((x) => x.hr) : [])),
     maxHr: awakeHrs.length ? Math.max(...awakeHrs) : null,
     strainTarget: recovery == null ? null : recovery < 26 ? [0, 5] : recovery < 37 ? [5, 10] : recovery < 61 ? [9, 14] : [13, 18],

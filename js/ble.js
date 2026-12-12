@@ -37,14 +37,28 @@ export class Strap extends EventTarget {
   nextSync() { const s = this.syncSeq; this.syncSeq = this.syncSeq >= 0xff ? 5 : this.syncSeq + 1; return s; }
 
   // ── Connection ──────────────────────────────────────────────────────────
-  async connect() {
+  // Reconnect to a strap this browser was already allowed to use, without the
+  // device chooser. Returns false when the browser cannot do that.
+  async knownDevice() {
+    if (!bluetoothAvailable() || typeof navigator.bluetooth.getDevices !== 'function') return null;
+    try {
+      const list = await navigator.bluetooth.getDevices();
+      return list.find((d) => (d.name || '').toUpperCase().startsWith('WHOOP')) || list[0] || null;
+    } catch { return null; }
+  }
+
+  async connect(known = null) {
     if (!bluetoothAvailable()) throw new Error('Questo browser non supporta il Bluetooth. Su iPhone usa Bluefy.');
-    this.device = await navigator.bluetooth.requestDevice({
+    if (this.connected) return;
+    const device = known || await navigator.bluetooth.requestDevice({
       filters: [{ services: [GATT.service] }, { namePrefix: 'WHOOP' }],
       optionalServices: [GATT.service],
     });
-    this.device.addEventListener('gattserverdisconnected', () => this.onDisconnected());
-    this.log(`Dispositivo scelto: ${this.device.name || '(senza nome)'}`);
+    if (device !== this.device) {
+      this.device = device;
+      this.device.addEventListener('gattserverdisconnected', () => this.onDisconnected());
+    }
+    this.log(`Dispositivo: ${this.device.name || '(senza nome)'}`);
     this.emit('status', { state: 'connecting' });
 
     const server = await withTimeout(this.device.gatt.connect(), 20000, 'Connessione scaduta');
